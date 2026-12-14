@@ -18,9 +18,30 @@ EXCUSE = (
 
 
 def output_path() -> Path:
-    """Where the entry file belongs, honouring the sandbox override."""
-    folder = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    """Where the entry file belongs, honouring the sandbox override.
+
+    An unset or empty MAKEFUN_OUTPUT_DIR means the sandbox default,
+    /output; a set value is used exactly as given, so a local run can
+    point at a scratch folder without touching the real destination.
+    """
+    folder = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     return Path(folder) / "entry.txt"
+
+
+def check_excuse() -> bytes:
+    """Validate the line itself before it ever reaches disk.
+
+    Catching a bad edit here — a line that grew past 200 characters,
+    picked up a newline, or lost its words — keeps the failure next to
+    its cause. Returns the exact UTF-8 bytes to write.
+    """
+    if not 1 <= len(EXCUSE) <= 200:
+        raise SystemExit(f"excuse is {len(EXCUSE)} characters, outside 1-200")
+    if "\n" in EXCUSE or "\r" in EXCUSE:
+        raise SystemExit("excuse must stay on one line")
+    if not EXCUSE.strip():
+        raise SystemExit("excuse is only whitespace")
+    return EXCUSE.encode("utf-8")
 
 
 def check_written(target: Path) -> None:
@@ -44,9 +65,12 @@ def check_written(target: Path) -> None:
 
 
 def main() -> None:
+    payload = check_excuse()
     target = output_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(EXCUSE, encoding="utf-8")
+    # Write raw bytes, not text, so no platform newline translation can
+    # ever append or alter a byte: the file is the line, nothing else.
+    target.write_bytes(payload)
     check_written(target)
     print(f"wrote {len(EXCUSE)} characters to {target}")
 
